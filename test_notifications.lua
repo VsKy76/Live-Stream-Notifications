@@ -66,6 +66,13 @@ reset();set("start_media","C:/Test files/Demo.gif");start();assert(#seen==1 and 
 reset();set("start_media","C:/Test files/Demo.jpg");start();assert(#seen==1 and seen[1].method=="sendPhoto");stop()
 reset();response_queue={'{"ok":false,"error_code":400}\n__CURL_EXIT__0'};start();assert(#seen==2 and seen[1].method=="sendPhoto" and seen[2].method=="sendMessage");stop()
 reset();response_queue={'\n__CURL_EXIT__28'};start();assert(#seen==1 and seen[1].method=="sendPhoto");stop();assert(#seen==1)
+-- Media: retry only verified pre-request failures; preserve no-duplicate behavior.
+local preflight='\n__CURL_HTTP__000\n__CURL_UPLOAD__0\n__CURL_PRETRANSFER__0.000000\n__CURL_EXIT__7'
+reset();response_queue={preflight};start();assert(#seen==2 and seen[1].method=="sendPhoto" and seen[2].method=="sendPhoto");stop();assert(#seen==3 and seen[3].method=="deleteMessage")
+reset();response_queue={preflight,preflight};start();assert(#seen==3 and seen[3].method=="sendMessage");stop();assert(#seen==4 and seen[4].method=="deleteMessage")
+reset();response_queue={'\n__CURL_HTTP__000\n__CURL_UPLOAD__354083\n__CURL_PRETRANSFER__0.1\n__CURL_EXIT__56'};start();assert(#seen==1);stop();assert(#seen==1 and logs[1].message:find("354083",1,true))
+reset();response_queue={'\n__CURL_HTTP__000\n__CURL_UPLOAD__0\n__CURL_PRETRANSFER__0.1\n__CURL_EXIT__28'};start();assert(#seen==1);stop();assert(#seen==1)
+reset();response_queue={'\n__CURL_HTTP__000\n__CURL_UPLOAD__0\n__CURL_PRETRANSFER__0.000000\n__CURL_EXIT__28'};start();assert(#seen==2 and seen[2].method=="sendPhoto");stop()
 reset();set("start_rich_html",string.rep("x",1025));start();assert(#seen==1 and seen[1].method=="sendMessage");stop()
 reset();set("enable_start",false);set("enable_end",true);start();assert(#seen==0);stop();assert(#seen==1 and seen[1].method=="sendMessage")
 

@@ -93,10 +93,10 @@ local function curl_config(method, payload, field, path, caption)
         c=c.."header = "..config_value("Content-Type: application/json").."\n"
           .."data-binary = "..config_value("@"..payload).."\n"
     end
-    return c.."write-out = "..config_value("\n__CURL_HTTP__%{http_code}\n__CURL_EXIT__%{exitcode}").."\n"
+    return c.."write-out = "..config_value("\n__CURL_HTTP__%{http_code}\n__CURL_UPLOAD__%{size_upload}\n__CURL_PRETRANSFER__%{time_pretransfer}\n__CURL_EXIT__%{exitcode}").."\n"
 end
 -- Return success, confirmed rejection (safe text fallback), or uncertain.
-local function request(method, body, field, path, caption)
+local function request(method, body, field, path, caption, attempt)
     if not token:match("^%d+:[A-Za-z0-9_%-]+$") or chat=="" then
         obs.script_log(obs.LOG_WARNING,"Telegram: проверьте токен и ID канала."); return nil,"local"
     end
@@ -138,7 +138,23 @@ local function request(method, body, field, path, caption)
     end
     if confirmed then return response,"ok" end
     if exit=="26" then return nil,"local" end
-    obs.script_log(obs.LOG_WARNING,"Telegram "..method..": "..(rejected and ("API "..code) or "нет подтверждения; повтор не выполняется."))
+    -- A second send is safe only when curl proves the request never got to upload.
+    -- In particular, never repeat a lost response after a completed or partial upload.
+    local uploaded=response and tonumber(response:match("__CURL_UPLOAD__(%d+)"))
+    local pretransfer=response and tonumber(response:match("__CURL_PRETRANSFER__([%d%.]+)"))
+    local before_request=http=="000" and uploaded==0 and pretransfer==0
+        and (exit=="6" or exit=="7" or exit=="28" or exit=="35")
+    local details="HTTP "..(http or "?")..", curl "..(exit or "?")
+        ..", upload "..(uploaded~=nil and tostring(uploaded) or "?").." bytes"
+    if before_request then
+        if not attempt then
+            obs.script_log(obs.LOG_INFO,"Telegram "..method..": "..details.."; повтор до отправки.")
+            return request(method,body,field,path,caption,true)
+        end
+        obs.script_log(obs.LOG_WARNING,"Telegram "..method..": "..details.."; соединение не установлено.")
+        return nil,"local"
+    end
+    obs.script_log(obs.LOG_WARNING,"Telegram "..method..": "..(rejected and ("API "..code) or "нет подтверждения; повтор не выполняется.").." ("..details..")")
     -- A 5xx/429 response is not a suitable trigger for immediate retry.
     if rejected and (code=="400" or code=="413" or code=="415") then return nil,"rejected" end
     return nil,"uncertain"
